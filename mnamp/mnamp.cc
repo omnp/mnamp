@@ -74,6 +74,60 @@ namespace mnamp {
         }
     };
 
+    template <typename type>
+    class Stage
+    {
+    private:
+        type gain;
+        type diff[4u] = {0.0, 0.0, 0.0, 0.0};
+        type y = 0.0;
+        type const L[5u] = {1.0, 2.0, 4.0, 8.0, 16.0};
+        type alpha = 0.40;
+        type beta = 1.0 - alpha;
+        type Lpos = 1.00, Lneg = 0.72;
+    public:
+        Stage() {
+        }
+        type process(type const x) {
+            type t = x;
+            type d1, d2, d3, d4;
+            d1 = std::tanh(gain*t);
+            d1 = d1 * (d1 >= 0.0 ? (Lpos) : (Lneg));
+            d1 = d1 - y;
+            d1 = std::tanh(d1 / L[1]) * L[1];
+            d2 = d1 - diff[1];
+            d2 = std::tanh(d2 / L[2]) * L[2];
+            d3 = d2 - diff[2];
+            d3 = std::tanh(d3 / L[3]) * L[3];
+            d4 = d3 - diff[3];
+            d4 = std::tanh(d4 / L[4]) * L[4];
+            d3 = diff[3] * alpha + d4 * beta;
+            d2 = diff[2] * alpha + d3 * beta;
+            d1 = diff[1] * alpha + d2 * beta;
+            y = y + d1;
+            diff[1] = d1;
+            diff[2] = d2;
+            diff[3] = d3;
+            return y;
+        }
+        void set_gain(type const g) {
+            gain = g;
+        }
+        void set_alpha(type const a) {
+            alpha = a;
+        }
+        void set_beta(type const b) {
+            beta = b;
+        }
+        void set_alphabeta(type const a) {
+            alpha = a;
+            beta = 1.0 - alpha;
+        }
+        void set_negative_ratio(type r) {
+            Lneg = r;
+        }
+    };
+
     template<typename type, typename io_type>
     class mnamp
     {
@@ -138,7 +192,7 @@ namespace mnamp {
         port_parameter<constants::names::eq> eq{this};
         port_parameter<constants::names::compensation, type, constants::conversion::db> compensation{this};
         port_parameter<constants::names::volume, type, constants::conversion::db> volume{this};
-        port_parameter<constants::names::gain> gain{this};
+        port_parameter<constants::names::gain, type, constants::conversion::db> gain{this};
         port_parameter<constants::names::curve, uint32_t, constants::conversion::none> curve_index{this};
         port_parameter<constants::names::threshold> threshold{this};
 
@@ -155,10 +209,9 @@ namespace mnamp {
         filter_parameters<type, HighpassCascade> highpass_filter_parameters;
 
         filter_cascade<type, Lowpass, 2u> adjust[constants::max_stages];
-        type const max_gain = 24.0;
-        type const downfilter_factor = 6.0;
         Limit<type> main_limiter;
-        std::array<Limit<type>, constants::max_stages> limiters;
+        std::array<Limit<type>, constants::max_stages> limiter;
+        std::array<Stage<type>, constants::max_stages> stage;
         std::function<type(void)> const basic_threshold = []{return 1.0;};
         std::function<type(void)> const active_threshold = [this]{return this->threshold();};
         std::function<type(type, type)> const curve0 = curves::combine<type>(curves::f0<type>, curves::f1<type>, basic_threshold);
@@ -210,9 +263,9 @@ namespace mnamp {
             highpass_filter_parameters.setparams(37.5, 0.404, sr);
             lowpass_filter_parameters.setparams(22000.0, 0.707, sr);
             for (uint32_t h = 0; h < constants::max_stages; h++) {
-                adjust[h].setparams(0.5*sr/downfilter_factor, 0.606, sr);
-                limiters[h].set_lowpass_params(200.0, 1.0, sr);
-                limiters[h].set_gain_params(1.0, 1.0, sr);
+                adjust[h].setparams(0.25*sr, 0.707, sr);
+                limiter[h].set_lowpass_params(200.0, 1.0, sr);
+                limiter[h].set_gain_params(1.0, 1.0, sr);
             }
             main_limiter.set_lowpass_params(200.0, 1.0, sr);
             main_limiter.set_gain_params(1.0, 1.0, sr);
@@ -226,13 +279,13 @@ namespace mnamp {
             const io_type * const x = ports[constants::names::in];
             const type cutoff = this->cutoff();
             const type resonance = this->resonance();
-            const type eps = std::sqrt(this->eps());
+            const type eps = this->eps();
             uint32_t const stages = this->stages();
             const type mix = std::sqrt(this->eq());
             const type compensation = this->compensation();
             const type volume = this->volume();
             const type gain = this->gain();
-            uint32_t const selected_curve_index = this->curve_index();
+            const type threshold = this->threshold();
 
             // Preprocessing
             splitter.setparams(cutoff / sr, 1.0  * 1000.0 / (1.0 + cutoff), 1.0);
@@ -242,11 +295,6 @@ namespace mnamp {
             for (uint32_t i = 0; i < n; ++i) {
                 type t = x[i];
 
-                highpass[0].process(t);
-                t = highpass[0].pass();
-                lowpass.process(t);
-                t = lowpass.pass();
-
                 splitter.process(t);
                 splitter_high.process(t);
                 type bass = splitter.pass();
@@ -254,22 +302,13 @@ namespace mnamp {
                 type mid = t - bass - high;
                 t = (high - bass) * mix + bass + resonance * mid;
                 t = t / (1. + resonance);
-                t = main_limiter.process(t);
 
                 for (uint32_t h = 0; h < stages; ++h) {
-                    type a = std::abs(t);
-                    a = 1.0 - a;
-                    type level = (max_gain - gain * a);
-                    adjust[h].setparams(0.5 * sr/downfilter_factor * (0.8 + 0.2 * a), 0.606, sr);
-                    adjust[h].process(t);
-                    type lo = adjust[h].pass();
-                    t = lo;
-                    t = selectable_curves[selected_curve_index](t, level);
-                    t = (1. - eps) * lo + eps * t;
+                    stage[h].set_gain(gain);
+                    stage[h].set_alphabeta((eps - 0.400) * std::tanh(std::abs(t)) + 0.400);
+                    stage[h].set_negative_ratio(threshold);
+                    t = stage[h].process(t);
                     t = t * compensation;
-                    highpass[h+1].process(t);
-                    t = highpass[h+1].pass();
-                    t = limiters[h].process(t);
                 }
                 t = t * volume;
                 out[i] = t;
