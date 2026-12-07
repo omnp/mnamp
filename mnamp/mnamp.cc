@@ -201,12 +201,12 @@ namespace mnamp {
         using Highpass = OnePoleHigh<OnePole<type>>;
         using HighpassCascade = filter_cascade<type, Highpass, 2u>;
 
-        LowpassCascade lowpass;
+        Lowpass lowpass;
         filter_cascade<type, Lowpass, 1u> splitter;
         filter_cascade<type, Lowpass, 1u> splitter_high;
-        HighpassCascade highpass[1u+constants::max_stages];
-        filter_parameters<type, LowpassCascade> lowpass_filter_parameters;
-        filter_parameters<type, HighpassCascade> highpass_filter_parameters;
+        Highpass highpass;
+        filter_parameters<type, Lowpass> lowpass_filter_parameters;
+        filter_parameters<type, Highpass> highpass_filter_parameters;
 
         filter_cascade<type, Lowpass, 2u> adjust[constants::max_stages];
         Limit<type> main_limiter;
@@ -249,8 +249,7 @@ namespace mnamp {
     public:
         explicit mnamp(type rate) : sr(rate) {
             lowpass_filter_parameters.append(lowpass);
-            for (uint32_t h = 0; h < 1u + constants::max_stages; h++)
-                highpass_filter_parameters.append(highpass[h]);
+            highpass_filter_parameters.append(highpass);
         }
         ~mnamp() {}
     private:
@@ -260,15 +259,8 @@ namespace mnamp {
                 ports[port] = (io_type *) data;
         }
         void activate() {
-            highpass_filter_parameters.setparams(37.5, 0.404, sr);
+            highpass_filter_parameters.setparams(25.0, 0.707, sr);
             lowpass_filter_parameters.setparams(22000.0, 0.707, sr);
-            for (uint32_t h = 0; h < constants::max_stages; h++) {
-                adjust[h].setparams(0.25*sr, 0.707, sr);
-                limiter[h].set_lowpass_params(200.0, 1.0, sr);
-                limiter[h].set_gain_params(1.0, 1.0, sr);
-            }
-            main_limiter.set_lowpass_params(200.0, 1.0, sr);
-            main_limiter.set_gain_params(1.0, 1.0, sr);
         }
         void inline run(const uint32_t n) {
             for (uint32_t i = 0; i < constants::ports; ++i)
@@ -288,12 +280,18 @@ namespace mnamp {
             const type threshold = this->threshold();
 
             // Preprocessing
+            lowpass.setparams(0.125, 0.707, 1.0);
             splitter.setparams(cutoff / sr, 1.0  * 1000.0 / (1.0 + cutoff), 1.0);
             splitter_high.setparams((7500.0 - cutoff) / sr, 1.0 * 1000.0 / (1.0 + cutoff), 1.0);
 
             // Processing loop.
             for (uint32_t i = 0; i < n; ++i) {
                 type t = x[i];
+
+                lowpass.process(t);
+                t = lowpass.pass();
+                highpass.process(t);
+                t = highpass.pass();
 
                 splitter.process(t);
                 splitter_high.process(t);
