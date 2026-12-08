@@ -40,6 +40,9 @@ namespace mnamp {
         }
         return x;
     }
+    template <typename type> type soft(type const x) {
+        return x / (1.0 + std::abs(x));
+    }
     template <typename type>
     class Limit
     {
@@ -91,16 +94,16 @@ namespace mnamp {
         type process(type const x) {
             type t = x;
             type d1, d2, d3, d4;
-            d1 = std::tanh(gain*t);
+            d1 = soft(gain*t);
             d1 = d1 * (d1 >= 0.0 ? (Lpos) : (Lneg));
             d1 = d1 - y;
-            d1 = std::tanh(d1 / L[1]) * L[1];
+            d1 = soft(d1 / L[1]) * L[1];
             d2 = d1 - diff[1];
-            d2 = std::tanh(d2 / L[2]) * L[2];
+            d2 = soft(d2 / L[2]) * L[2];
             d3 = d2 - diff[2];
-            d3 = std::tanh(d3 / L[3]) * L[3];
+            d3 = soft(d3 / L[3]) * L[3];
             d4 = d3 - diff[3];
-            d4 = std::tanh(d4 / L[4]) * L[4];
+            d4 = soft(d4 / L[4]) * L[4];
             d3 = diff[3] * alpha + d4 * beta;
             d2 = diff[2] * alpha + d3 * beta;
             d1 = diff[1] * alpha + d2 * beta;
@@ -303,7 +306,7 @@ namespace mnamp {
 
                 for (uint32_t h = 0; h < stages; ++h) {
                     stage[h].set_gain(gain);
-                    stage[h].set_alphabeta((eps - 0.400) * std::tanh(std::abs(t)) + 0.400);
+                    stage[h].set_alphabeta((eps - 0.500) * soft(-t) + 0.500);
                     stage[h].set_negative_ratio(threshold);
                     t = stage[h].process(t);
                     t = t * compensation;
