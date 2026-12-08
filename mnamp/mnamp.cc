@@ -40,8 +40,8 @@ namespace mnamp {
         }
         return x;
     }
-    template <typename type> type soft(type const x) {
-        return x / (1.0 + std::abs(x));
+    template <typename type> type soft(type const x, type const p = 1.0) {
+        return x / std::pow((1.0 + std::pow(std::abs(x), p)), 1.0/p);
     }
     template <typename type>
     class Limit
@@ -88,22 +88,23 @@ namespace mnamp {
         type alpha = 0.40;
         type beta = 1.0 - alpha;
         type Lpos = 1.00, Lneg = 0.72;
+        type sp = 0.525;
     public:
         Stage() {
         }
         type process(type const x) {
             type t = x;
             type d1, d2, d3, d4;
-            d1 = soft(gain*t);
+            d1 = soft(gain*t, sp);
             d1 = d1 * (d1 >= 0.0 ? (Lpos) : (Lneg));
             d1 = d1 - y;
-            d1 = soft(d1 / L[1]) * L[1];
+            d1 = soft(d1 / L[1], sp) * L[1];
             d2 = d1 - diff[1];
-            d2 = soft(d2 / L[2]) * L[2];
+            d2 = soft(d2 / L[2], sp) * L[2];
             d3 = d2 - diff[2];
-            d3 = soft(d3 / L[3]) * L[3];
+            d3 = soft(d3 / L[3], sp) * L[3];
             d4 = d3 - diff[3];
-            d4 = soft(d4 / L[4]) * L[4];
+            d4 = soft(d4 / L[4], sp) * L[4];
             d3 = diff[3] * alpha + d4 * beta;
             d2 = diff[2] * alpha + d3 * beta;
             d1 = diff[1] * alpha + d2 * beta;
