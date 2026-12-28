@@ -113,70 +113,7 @@
                 lv2:scalePoint [rdfs:label "3rd+linear + linear+2nd"; rdf:value 4];
                 lv2:scalePoint [rdfs:label "3rd+2nd + linear+2nd"; rdf:value 5];
                 lv2:scalePoint [rdfs:label "linear+linear + linear+2nd"; rdf:value 6];
-                lv2:scalePoint [rdfs:label "linear+linear + linear+3rd"; rdf:value 7];@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
-@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix doap: <http://usefulinc.com/ns/doap#> .
-@prefix units: <http://lv2plug.in/ns/extensions/units#> .
-
-<urn:omnp:mnamp> a lv2:Plugin , lv2:AmplifierPlugin , doap:Project ;
-    doap:name "mnamp" ;
-    lv2:optionalFeature lv2:hardRTCapable ;
-
-    lv2:port
-        [
-            a lv2:AudioPort , lv2:OutputPort ;
-            lv2:index 0 ;
-            lv2:symbol "out" ;
-            lv2:name "Audio output" ;
-        ] ,
-        [
-            a lv2:AudioPort , lv2:InputPort ;
-            lv2:index 1 ;
-            lv2:symbol "in" ;
-            lv2:name "Audio input" ;
-        ] ,
-        [
-            a lv2:InputPort , lv2:ControlPort ;
-            lv2:index 2 ;
-            lv2:symbol "cutoff" ;
-            lv2:name "Cutoff" ;
-            lv2:default 1000.0 ;
-            lv2:minimum 0.0 ;
-            lv2:maximum 3000.0 ;
-            units:unit units:hz ;
-        ] ,
-        [
-            a lv2:InputPort , lv2:ControlPort ;
-            lv2:index 3 ;
-            lv2:symbol "stages" ;
-            lv2:name "Stages" ;
-            lv2:default 1 ;
-            lv2:minimum 1 ;
-            lv2:maximum 32 ;
-            lv2:portProperty lv2:integer ;
-        ] ,
-        [
-            a lv2:InputPort , lv2:ControlPort ;
-            lv2:index 4 ;
-            lv2:symbol "resonance" ;
-            lv2:name "Resonance" ;
-            lv2:default 0.707 ;
-            lv2:minimum 0.010 ;
-            lv2:maximum 5.000 ;
-        ] ,
-        [
-            a lv2:InputPort , lv2:ControlPort ;
-            lv2:index 5 ;
-            lv2:symbol "eps" ;
-            lv2:name "Blend" ;
-            lv2:default 0.40 ;
-            lv2:minimum 0.40 ;
-            lv2:maximum 0.60 ;
-        ] ,
-        [
-            a lv2:InputPort , lv2:ControlPort ;
-
+                lv2:scalePoint [rdfs:label "linear+linear + linear+3rd"; rdf:value 7];
                 lv2:scalePoint [rdfs:label "2nd order"; rdf:value 8];
                 lv2:scalePoint [rdfs:label "3rd order"; rdf:value 9];
         ] ,
