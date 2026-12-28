@@ -31,18 +31,33 @@ namespace mnamp {
             };
         }
     };
-    template <typename type> type clip(type x, type min, type max) {
+
+    template <typename type> type clip(type const x, type const min, type const max) {
         if (x < min) {
-            x = min;
+            return min;
         }
         if (x > max) {
-            x = max;
+            return max;
         }
         return x;
     }
-    template <typename type> type soft(type const x, type const p = 1.0) {
-        return x / std::pow((1.0 + std::pow(std::abs(x), p)), 1.0/p);
+
+    template <typename type> type softo(type const x, type const p) {
+        type const abs_x = std::abs(x);
+        if (abs_x <= 1.0)
+            return x / std::pow(1.0 + std::pow(abs_x, p), (1.0 / p));
+        else
+            return math::sgn(x) * std::pow(1.0 + std::pow(abs_x, -p), (-1.0 / p));
     }
+    template <typename type> type tanh(type const x, type const p) {
+        return std::tanh(x);
+    }
+
+    template <typename type> type soft(type const x, type const lim = 1.0, type const p = 1.0, std::function<type(type, type)> const curve = tanh<type>) {
+        type const mu = curve(1.0 / lim, p) * lim;
+        return curve(x / (mu), p) * (mu);
+    }
+
     template <typename type>
     class Limit
     {
@@ -83,36 +98,45 @@ namespace mnamp {
     private:
         type gain;
         type diff[4u] = {0.0, 0.0, 0.0, 0.0};
+        type filt[2u] = {0.0, 0.0};
         type y = 0.0;
         type const L[5u] = {1.0, 2.0, 4.0, 8.0, 16.0};
-        type alpha = 0.40;
+        type alpha = std::exp(-2.0 * M_PI * 0.40);
         type beta = 1.0 - alpha;
-        type Lpos = 1.00, Lneg = 0.72;
         type sp = 0.525;
+        type enhance = 1.27;
+        std::function<type(type, type)> curve = curves::f2<type>;
     public:
         Stage() {
         }
         type process(type const x) {
-            type t = x;
-            type d1, d2, d3, d4;
-            d1 = soft(gain*t, sp);
-            d1 = d1 * (d1 >= 0.0 ? (Lpos) : (Lneg));
-            d1 = d1 - y;
+            auto const curve = softo<type>;
+            type t = filt[0] * alpha + x * beta;
+            type d0, d1, d2, d3, d4;
+            filt[0] = t;
+            d0 = this->curve(soft<type>(t * gain, 1.0, sp, curve), 0.500);
+            d1 = d0 - diff[0];
             d2 = d1 - diff[1];
             d3 = d2 - diff[2];
             d4 = d3 - diff[3];
-            d4 = soft(d4 / L[4], sp) * L[4];
-            d3 = diff[3] * alpha + d4 * beta;
-            d3 = soft(d3 / L[3], sp) * L[3];
-            d2 = diff[2] * alpha + d3 * beta;
-            d2 = soft(d2 / L[2], sp) * L[2];
-            d1 = diff[1] * alpha + d2 * beta;
-            d1 = soft(d1 / L[1], sp) * L[1];
-            y = y + d1;
+            d4 = soft<type>(d4, L[4], sp, curve);
+            d3 = diff[3] + d4;
+            d3 = soft<type>(d3, L[3], sp, curve);
+            d2 = diff[2] + d3;
+            d2 = soft<type>(d2, L[2], sp, curve);
+            d1 = diff[1] + d2;
+            d1 = soft<type>(d1, L[1], sp, curve);
+            d0 = diff[0] + d1;
+            d0 = soft<type>(d0, L[0], sp, curve);
+            t = filt[1] * alpha + d0 * beta;
+            filt[1] = t;
+            d0 = (d0 - t) * enhance + t;
+            d0 = d0 / enhance;
+            diff[0] = d0;
             diff[1] = d1;
             diff[2] = d2;
             diff[3] = d3;
-            return y;
+            return d0;
         }
         void set_gain(type const g) {
             gain = g;
@@ -124,11 +148,17 @@ namespace mnamp {
             beta = b;
         }
         void set_alphabeta(type const a) {
-            alpha = a;
+            alpha = std::exp(-2.0 * M_PI * a);
             beta = 1.0 - alpha;
         }
-        void set_negative_ratio(type r) {
-            Lneg = r;
+        void set_p(type const p) {
+            sp = p;
+        }
+        void set_curve(std::function<type(type, type)> curve) {
+            this->curve = curve;
+        }
+        void set_enhance(type const e) {
+            enhance = e;
         }
     };
 
@@ -152,8 +182,9 @@ namespace mnamp {
                 static const uint32_t gain = 9u;
                 static const uint32_t curve = 10u;
                 static const uint32_t threshold = 11u;
+                static const uint32_t power = 12u;
             };
-            static const uint32_t ports = 12u;
+            static const uint32_t ports = 13u;
             enum struct conversion {none = 0u, linear = 1u, db = 2u};
         };
         io_type * ports[constants::ports];
@@ -199,6 +230,7 @@ namespace mnamp {
         port_parameter<constants::names::gain, type, constants::conversion::db> gain{this};
         port_parameter<constants::names::curve, uint32_t, constants::conversion::none> curve_index{this};
         port_parameter<constants::names::threshold> threshold{this};
+        port_parameter<constants::names::power, type, constants::conversion::linear> power{this};
 
         using Lowpass = OnePole<type>;
         using LowpassCascade = filter_cascade<type, Lowpass, 2u>;
@@ -282,6 +314,7 @@ namespace mnamp {
             const type volume = this->volume();
             const type gain = this->gain();
             const type threshold = this->threshold();
+            const type power = this->power();
 
             // Preprocessing
             lowpass.setparams(0.125, 0.707, 1.0);
@@ -306,9 +339,11 @@ namespace mnamp {
                 t = t / (1. + resonance);
 
                 for (uint32_t h = 0; h < stages; ++h) {
+                    stage[h].set_enhance(1.27 + eps);
+                    stage[h].set_p(power);
                     stage[h].set_gain(gain);
-                    stage[h].set_alphabeta((eps - 0.500) * soft(-t) + 0.500);
-                    stage[h].set_negative_ratio(threshold);
+                    stage[h].set_curve(selectable_curves[curve_index()]);
+                    stage[h].set_alphabeta((0.250 * threshold * soft(t)) + 0.250);
                     t = stage[h].process(t);
                     t = t * compensation;
                 }
